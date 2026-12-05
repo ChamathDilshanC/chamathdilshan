@@ -33,14 +33,28 @@ jobs:
           echo "clean"
 
       - name: Verify author and committer  (GITPUSH.md §5)
+        # Every commit must be the owner's. A commit made on GitHub (a squash or
+        # merge from the pull request page) carries the account's display name
+        # and noreply address as author and GitHub's web-flow identity as
+        # committer; it is accepted only with exactly that pair.
+        env:
+          OWNER_NOREPLY: 150304779+ChamathDilshanC@users.noreply.github.com
         run: |
           range="${{ steps.range.outputs.range }}"
           fail=0
-          while read -r line; do
-            [ -z "$line" ] && continue
-            case "$line" in
-              ChamathDilshanC*) ;;
-              *) echo "::error::unexpected identity: $line"; fail=1 ;;
-            esac
-          done < <(git log "$range" --format='%an|%cn' | tr '|' '\n' | sort -u)
+          while IFS='|' read -r sha an ae cn ce; do
+            [ -z "$sha" ] && continue
+            author_ok=0
+            committer_ok=0
+            case "$an" in ChamathDilshanC*) author_ok=1 ;; esac
+            [ "$ae" = "$OWNER_NOREPLY" ] && author_ok=1
+            case "$cn" in ChamathDilshanC*) committer_ok=1 ;; esac
+            if [ "$cn" = "GitHub" ] && [ "$ce" = "noreply@github.com" ] && [ "$ae" = "$OWNER_NOREPLY" ]; then
+              committer_ok=1
+            fi
+            if [ "$author_ok" != 1 ] || [ "$committer_ok" != 1 ]; then
+              echo "::error::unexpected identity on ${sha:0:7}: author '$an', committer '$cn'"
+              fail=1
+            fi
+          done < <(git log "$range" --format='%H|%an|%ae|%cn|%ce')
           exit $fail
